@@ -329,6 +329,10 @@ def _txn_for_refund(db: Session, refund: dict) -> Transaction | None:
             .first()
         )
         if txn is not None:
+            if txn.paymongo_refund_status == PAYMONGO_UNKNOWN:
+                # The unknown attempt has no id yet, so this is an older,
+                # failed refund. Applying it would allow a second send.
+                return None
             return txn
     txn_id = str((attrs.get("metadata") or {}).get("transaction_id") or "")
     if not txn_id.isdigit():
@@ -343,6 +347,14 @@ def _txn_for_refund(db: Session, refund: dict) -> Transaction | None:
     if txn is None or not txn.paymongo_payment_id:
         return None
     if txn.paymongo_payment_id != attrs.get("payment_id"):
+        return None
+    if txn.paymongo_refund_status == PAYMONGO_UNKNOWN:
+        # The refund we got no answer for: adopt its id.
+        if refund_id:
+            txn.paymongo_refund_id = refund_id
+        return txn
+    if txn.paymongo_refund_id and txn.paymongo_refund_id != refund_id:
+        # A stale event for an earlier refund; the current one is another.
         return None
     if refund_id and not txn.paymongo_refund_id:
         txn.paymongo_refund_id = refund_id
@@ -363,6 +375,8 @@ def handle_refund_event(db: Session, resource: dict[str, Any]) -> None:
                 Transaction.paymongo_payment_id == payment_id,
                 Transaction.status == TransactionStatus.REFUND_PENDING,
                 Transaction.paymongo_refund_id.isnot(None),
+                # Not unknown: its stored id is an older, failed refund.
+                Transaction.paymongo_refund_status == PAYMONGO_PROCESSING,
             )
             .with_for_update()
             .first()

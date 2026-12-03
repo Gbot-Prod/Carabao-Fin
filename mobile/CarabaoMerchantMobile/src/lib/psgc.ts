@@ -93,3 +93,23 @@ export const isNcrRegionName = (region: string | null | undefined): boolean => {
 export function provinceForRegion(regionCode?: string, regionName?: string): string {
   return regionCode === NCR_CODE || isNcrRegionName(regionName) ? NCR_PROVINCE : '';
 }
+
+/** A barangay, and the PSGC city that holds it (for Manila, its district). */
+export type PsgcCityBarangay = PsgcBarangay & { city: string };
+
+/**
+ * The barangays of a city, for the barangay select. PSGC puts the City of
+ * Manila's barangays under its districts (SubMun), not under the city, so for
+ * Manila the list joins the district lists and each barangay names its
+ * district as its city (the backend and the pin autofill save the district).
+ */
+export async function fetchBarangaysOfCity(city: PsgcCity, cities: PsgcCity[]): Promise<PsgcCityBarangay[]> {
+  const own = await fetchBarangaysByCity(city.code);
+  if (own.length || city.type === 'SubMun') return own.map((b) => ({ ...b, city: city.name }));
+  const prefix = city.code.slice(0, 6);
+  const districts = cities.filter((c) => c.type === 'SubMun' && c.code.startsWith(prefix));
+  const lists = await Promise.all(districts.map((d) => fetchBarangaysByCity(d.code)));
+  return lists
+    .flatMap((list, i) => list.map((b) => ({ ...b, city: districts[i].name })))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}

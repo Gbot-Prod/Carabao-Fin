@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { fetchRegions, fetchProvincesByRegion, fetchCitiesByProvince, fetchBarangaysByCity, fetchCitiesByRegion } from '@/util/psgc';
-import type { PsgcRegion, PsgcProvince, PsgcCity, PsgcBarangay } from '@/util/psgc';
+import { fetchRegions, fetchProvincesByRegion, fetchCitiesByProvince, fetchBarangaysOfCity, fetchCitiesByRegion } from '@/util/psgc';
+import type { PsgcRegion, PsgcProvince, PsgcCity, PsgcCityBarangay } from '@/util/psgc';
 import { isLuzonRegion, NCR_PROVINCE } from '@/util/serviceArea';
 import { useLanguage } from '@/lib/i18n/LanguageProvider';
 import FieldError, { invalidClass, invalidProps } from '@/components/FieldError/FieldError';
@@ -90,9 +90,10 @@ export default function LocationSelects({
   const selectedCity = cities.find((city) => city.name === value.city);
   const cityCode = selectedCity?.code;
 
-  const { options: barangays, loading: loadingBarangays } = usePsgcOptions<PsgcBarangay>(
+  // City of Manila: its districts' barangays (a pick saves the district as the city).
+  const { options: barangays, loading: loadingBarangays } = usePsgcOptions<PsgcCityBarangay>(
     cityCode ? `barangays:${cityCode}` : null,
-    () => fetchBarangaysByCity(cityCode!),
+    () => fetchBarangaysOfCity(selectedCity!, cities),
   );
   const selectedBarangay = barangays.find((barangay) => barangay.name === value.barangay);
 
@@ -115,7 +116,7 @@ export default function LocationSelects({
 
   const handleBarangayChange = (code: string) => {
     const barangay = barangays.find((item) => item.code === code);
-    onChange({ region: value.region, province: value.province, city: value.city, barangay: barangay?.name ?? '' });
+    onChange({ region: value.region, province: value.province, city: barangay?.city ?? value.city, barangay: barangay?.name ?? '' });
   };
 
   return (
@@ -194,7 +195,9 @@ export default function LocationSelects({
             {!value.city ? t.location.selectCityFirst : loadingBarangays ? t.location.loading : t.location.selectBarangay}
           </option>
           {barangays.map((barangay) => (
-            <option key={barangay.code} value={barangay.code}>{barangay.name}</option>
+            <option key={barangay.code} value={barangay.code}>
+              {barangay.city === value.city ? barangay.name : `${barangay.name} (${barangay.city})`}
+            </option>
           ))}
         </select>
         <FieldError id={`${uid}-barangay`} message={errors.barangay} />

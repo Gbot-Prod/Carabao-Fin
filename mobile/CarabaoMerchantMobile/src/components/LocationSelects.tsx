@@ -13,9 +13,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  fetchBarangaysByCity, fetchCitiesByProvince, fetchCitiesByRegion, fetchProvincesByRegion, fetchRegions,
+  fetchBarangaysOfCity, fetchCitiesByProvince, fetchCitiesByRegion, fetchProvincesByRegion, fetchRegions,
   isNcrRegionName, NCR_CODE, provinceForRegion,
-  type PsgcBarangay, type PsgcCity, type PsgcProvince, type PsgcRegion,
+  type PsgcCity, type PsgcCityBarangay, type PsgcProvince, type PsgcRegion,
 } from '../lib/psgc';
 import { isLuzonRegion, NCR_PROVINCE } from '../lib/serviceArea';
 import { LOCATION_WORDS, type LocationValue } from '../lib/pinLocation';
@@ -208,11 +208,17 @@ export default function LocationSelects({ value, onChange, errors = {}, disabled
       : regionCode && provinceCode ? `cities:${regionCode}:${provinceCode}` : null,
     () => (isNcr ? fetchCitiesByRegion(regionCode!) : fetchCitiesByProvince(regionCode!, provinceCode!)),
   );
-  const cityCode = cities.find((city) => city.name === value.city)?.code;
+  const selectedCity = cities.find((city) => city.name === value.city);
+  const cityCode = selectedCity?.code;
 
-  const { options: barangays, loading: loadingBarangays } = usePsgcOptions<PsgcBarangay>(
+  // City of Manila: its districts' barangays (a pick saves the district as the city).
+  const { options: barangays, loading: loadingBarangays } = usePsgcOptions<PsgcCityBarangay>(
     cityCode ? `barangays:${cityCode}` : null,
-    () => fetchBarangaysByCity(cityCode!),
+    () => fetchBarangaysOfCity(selectedCity!, cities),
+  );
+  const barangayOptions = useMemo(
+    () => barangays.map((b) => (b.city === value.city ? b : { ...b, name: `${b.name} (${b.city})` })),
+    [barangays, value.city],
   );
 
   const pickRegion = (code: string) => {
@@ -246,7 +252,7 @@ export default function LocationSelects({ value, onChange, errors = {}, disabled
     onChange({
       region: value.region ?? '',
       province: value.province ?? '',
-      city: value.city ?? '',
+      city: barangay?.city ?? value.city ?? '',
       barangay: barangay?.name ?? '',
     });
   };
@@ -301,7 +307,7 @@ export default function LocationSelects({ value, onChange, errors = {}, disabled
         label={LOCATION_WORDS.barangay}
         placeholder={barangayPlaceholder}
         value={value.barangay ?? ''}
-        options={barangays}
+        options={barangayOptions}
         onPick={pickBarangay}
         disabled={disabled || !value.city}
         loading={loadingBarangays}

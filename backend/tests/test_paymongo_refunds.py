@@ -218,3 +218,40 @@ def test_non_admin_cannot_send(db, merchant, paymongo_calls):
     assert client.post(f"/admin/refunds/{txn.id}/paymongo").status_code == 403
     assert client.post(f"/admin/refunds/{txn.id}/refresh").status_code == 403
     assert paymongo_calls["create"] == []
+
+
+def test_stale_failed_webhook_does_not_reset_a_resent_refund(
+    db, merchant, sent, paymongo_calls
+):
+    txn = _with_payment(db, merchant)
+    client = _client(db, _admin(db))
+    client.post(f"/admin/refunds/{txn.id}/paymongo")
+    failed = {
+        "id": "ref_1",
+        "type": "refund",
+        "attributes": {
+            "status": "failed",
+            "payment_id": "pay_abc",
+            "metadata": {"transaction_id": str(txn.id)},
+        },
+    }
+    refund_service.handle_refund_event(db, failed)
+
+    # Resend gives ref_2; then PayMongo repeats the old ref_1 event.
+    paymongo_calls["create"].clear()
+    original = paymongo.create_refund
+    paymongo.create_refund = lambda **kw: {
+        "id": "ref_2",
+        "attributes": {"status": "pending"},
+    }
+    try:
+        client.post(f"/admin/refunds/{txn.id}/paymongo")
+    finally:
+        paymongo.create_refund = original
+    refund_service.handle_refund_event(db, failed)
+
+    db.expire_all()
+    stored = db.get(Transaction, txn.id)
+    assert stored.paymongo_refund_id == "ref_2"
+    assert stored.paymongo_refund_status == "processing"
+    assert not refund_service.can_send_paymongo(stored)
